@@ -1,20 +1,28 @@
-from sklearn.naive_bayes import GaussianNB
+"""Family Gaussian Naive Bayes entry point.
 
-from domain.curve_features import window
-from domain.return_traces import normalize
+The model itself and the tremor-robust feature extraction live in
+:mod:`domain.return_classifier`; this module keeps the historical
+``predict(refs, traces)`` call shape used by the assessment worker so the
+existing queue/task wiring (and any direct callers) keeps working.
+"""
+
+from domain import return_classifier
 
 
-def predict(refs, traces):
-    design = [list(window(row["elapsed_ms"], row["angle_deg"]).values()) for row in refs]
-    targets = [row["observed_class"] for row in refs]
-    model = GaussianNB(var_smoothing=1e-7).fit(design, targets)
-    measured = [
-        window(trace["elapsed_ms"], normalize(trace["direction"], trace["angle_deg"])) for trace in traces
+def predict(refs, traces, resting_band_deg: float = 0.6):
+    """Score normalized two-direction traces against a reference snapshot.
+
+    Each trace row needs ``direction``, ``elapsed_ms`` and ``angle_deg``;
+    returned rows carry ``direction``, ``predicted_class``, ``confidence``,
+    the four persisted feature columns and the tremor-aware basis.
+    """
+    return [
+        return_classifier.classify_direction(
+            refs,
+            trace["direction"],
+            trace["elapsed_ms"],
+            trace["angle_deg"],
+            resting_band_deg,
+        )
+        for trace in traces
     ]
-    probabilities = model.predict_proba([list(features.values()) for features in measured])
-    predictions = []
-    for trace, vector, features in zip(traces, probabilities, measured, strict=True):
-        i = int(vector.argmax())
-        predictions.append({"direction": trace["direction"], "predicted_class": str(model.classes_[i]),
-                            "confidence": float(vector[i]), **features})
-    return predictions

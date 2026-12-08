@@ -28,8 +28,25 @@ def trace(session_id: int, body: TraceEntry, user=Depends(allow("operator", "adm
 
 @router.post("/bench-sessions/{session_id}/assess", status_code=202)
 def score(session_id: int, user=Depends(allow("operator", "admin"))):
+    # Idempotent: a queued/succeeded revision replays its original job, and a
+    # failed job is re-driven on the same bench order instead of opening a new
+    # assessment (and never touches the independent witness).
     with transaction() as conn:
         return assessments.queue(conn, session_id, user["id"])
+
+
+@router.post("/bench-sessions/{session_id}/retry-assessment", status_code=202)
+def retry_assessment(session_id: int, user=Depends(allow("operator", "admin"))):
+    with transaction() as conn:
+        return assessments.queue(conn, session_id, user["id"])
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+def retry_job(job_id: int, user=Depends(allow("operator", "admin"))):
+    with transaction() as conn:
+        return assessments.retry_job(
+            conn, job_id, user["id"], is_admin=user["role"] == "admin",
+        )
 
 
 @router.post("/bench-sessions/{session_id}/marks", status_code=201)
